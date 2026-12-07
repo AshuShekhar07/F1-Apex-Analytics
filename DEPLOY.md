@@ -115,6 +115,15 @@ monitor at it.
 
 ## 5. Day to day
 
+* **Where the timing comes from.** Since mid-October 2026 F1's timing archive
+  (livetiming.formula1.com/static) answers only with an F1 TV login, so FastF1 loads results
+  (from Jolpica) but no laps. `openf1_fill_v1.py` fills those weekends from OpenF1 (free, no
+  account): laps, positions, tyres, pit stops, track status, Safety Car counts, weather and
+  qualifying times, with FastF1's rules, only where data is missing. `openf1_check_v1.py`
+  (the "data check" workflow) measures it against races FastF1 did load. Jolpica also names teams
+  and drivers differently ("Red Bull", "Andrea Kimi Antonelli"); `backfill_history.py` now
+  reuses the car number's team and driver from earlier in the season, and
+  `merge_renamed_identities_v1.py` merges copies made before that (both run in the pipeline).
 * The scheduler checks every 10 minutes. When a session of the race weekend has finished and its
   data should be out (FastF1's calendar: start + about 1.5 h, the race 3 h) but the database
   does not have it complete (laps or results; a race or sprint with every official point; a

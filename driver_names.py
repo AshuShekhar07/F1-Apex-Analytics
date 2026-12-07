@@ -36,3 +36,58 @@ def canonical_driver_name(conn: Any, name: str | None) -> str | None:
     if driver_id is None:
         return name
     return conn.execute(text("SELECT name FROM drivers WHERE id = :i"), {"i": driver_id}).scalar()
+
+
+# When F1's timing archive refuses (since October 2026), FastF1 takes results from Jolpica,
+# which names teams and drivers its own way ("Red Bull" for "Red Bull Racing", "RB F1 Team"
+# for "Racing Bulls", "Andrea Kimi Antonelli" for "Kimi Antonelli"). Matching on the name
+# alone created a second team or driver from 2026 R19 on and split the standings, so a name
+# that is not known is first checked against the car number's driver and team earlier in the
+# same season.
+
+def surname_key(name: str | None) -> str:
+    """The last word of the name, compared ignoring accents and case."""
+    words = normalise_name(name).split()
+    return words[-1] if words else ""
+
+
+def same_person(a: str | None, b: str | None) -> bool:
+    return bool(surname_key(a)) and surname_key(a) == surname_key(b)
+
+
+def season_car_identity(conn: Any, race_id: int, car_number: int | None) -> dict | None:
+    """{driver_id, driver_name, team_id} of this car number in the latest earlier race of the
+    same season, or None (first race of the season, or a car number not seen yet)."""
+    if car_number is None:
+        return None
+    row = conn.execute(text("""
+        SELECT re.driver_id, d.name AS driver_name, re.team_id
+        FROM race_entries re
+        JOIN races r ON r.id = re.race_id
+        JOIN races this ON this.id = :race
+        JOIN drivers d ON d.id = re.driver_id
+        WHERE r.season_year = this.season_year AND r.round_number < this.round_number
+          AND re.car_number = :n
+        ORDER BY r.round_number DESC, re.id
+        LIMIT 1
+    """), {"race": race_id, "n": int(car_number)}).mappings().first()
+    return dict(row) if row else None
+
+
+def known_team_id(conn: Any, name: str | None, race_id: int, car_number: int | None) -> int | None:
+    """The team by exact name, else the car number's team earlier in the season."""
+    team_id = conn.execute(text("SELECT id FROM teams WHERE name = :n"), {"n": name}).scalar()
+    if team_id is not None:
+        return int(team_id)
+    earlier = season_car_identity(conn, race_id, car_number)
+    return int(earlier["team_id"]) if earlier and earlier["team_id"] is not None else None
+
+
+def known_driver_id(conn: Any, name: str | None, race_id: int, car_number: int | None) -> int | None:
+    """The driver by name (accents and case ignored), else the car number's driver earlier in
+    the season when the surname is the same."""
+    driver_id = find_driver_id(conn, name)
+    if driver_id is not None:
+        return driver_id
+    earlier = season_car_identity(conn, race_id, car_number)
+    return int(earlier["driver_id"]) if earlier and same_person(earlier["driver_name"], name) else None

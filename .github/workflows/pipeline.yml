@@ -67,6 +67,7 @@ jobs:
       - name: run the pipeline
         id: run
         if: steps.secret.outputs.ready == 'true' && inputs.saved_answers_only != true
+        timeout-minutes: 50       # with the saved answers' 60, the job stays inside its 120
         run: |
           set +e
           if [ "${{ inputs.force }}" = "true" ]; then python -u run_pipeline.py | tee out.txt

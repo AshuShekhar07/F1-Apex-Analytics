@@ -1,6 +1,7 @@
 """Exact SC / VSC / red-flag windows for a race, built from stored FastF1 data.
 
-Sources (both written by backfill_fastf1_enrichment_v1.py, no network needed):
+Sources (written by backfill_fastf1_enrichment_v1.py, or by openf1_fill_v1.py for races FastF1
+can no longer load; no network needed):
   session_track_status_intervals  -- status intervals on the session clock
   laps.lap_start_time_seconds     -- lap starts on the same session clock
 
@@ -161,7 +162,7 @@ def load_race_neutralisations(db: Any, race_id: int) -> RaceNeutralisations:
         for r in db.execute(text("""
             SELECT start_time_seconds, end_time_seconds, status_code
             FROM session_track_status_intervals
-            WHERE session_id = :s AND source = 'fastf1'
+            WHERE session_id = :s AND source IN ('fastf1', 'openf1')   -- openf1: openf1_fill_v1.py
             ORDER BY start_time_seconds
         """), {"s": session_id})
     ]

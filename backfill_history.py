@@ -5,7 +5,7 @@ import pandas as pd
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
-from driver_names import find_driver_id
+from driver_names import known_driver_id, known_team_id
 
 from fastf1_cache import fastf1_cache_dir, forget_session
 
@@ -101,25 +101,28 @@ def get_or_create_race(conn, track_id, year, round_num, race_date):
     return rid
 
 
-def get_or_create_team(conn, name):
+def get_or_create_team(conn, name, race_id, car_number):
     if not name or name.strip().lower() in ('none', 'nan', ''):
         # FastF1 failed to resolve team identity for this row -- do NOT
         # create/reuse a shared placeholder. Return None so the caller
         # skips this row instead of silently merging unrelated entries.
         return None
-    tid = conn.execute(text("SELECT id FROM teams WHERE name = :name"), {"name": name}).scalar()
+    # a name Jolpica spells differently ("Red Bull") is the car's team earlier in the season
+    tid = known_team_id(conn, name, race_id, car_number)
     if tid is None:
         tid = conn.execute(text("INSERT INTO teams (name) VALUES (:name) RETURNING id"), {"name": name}).scalar()
     return tid
 
 
-def get_or_create_driver(conn, name, number):
+def get_or_create_driver(conn, name, number, race_id):
     if not name or name.strip().lower() in ('none none', 'nan nan', ''):
         # FastF1 failed to resolve identity for this row -- do NOT create/reuse
         # a shared placeholder. Return None so the caller skips this driver
         # instead of silently merging them with someone else.
         return None
-    did = find_driver_id(conn, name)   # accent-insensitive: "Sergio Pérez" is "Sergio Perez"
+    # accent-insensitive ("Sergio Pérez" is "Sergio Perez"), then the car's driver earlier in the
+    # season with the same surname ("Andrea Kimi Antonelli" is "Kimi Antonelli")
+    did = known_driver_id(conn, name, race_id, number)
     if not did:
         did = conn.execute(text("INSERT INTO drivers (name, permanent_number) VALUES (:n, :num) RETURNING id"),
                             {"n": name, "num": number}).scalar()
@@ -196,8 +199,8 @@ with engine.connect() as conn:
 
                 driver_id_map = {}
                 for _, row in session.results.iterrows():
-                    team_id = get_or_create_team(conn, row['TeamName'])
-                    driver_id = get_or_create_driver(conn, row['FullName'], int(row['DriverNumber']))
+                    team_id = get_or_create_team(conn, row['TeamName'], race_id, int(row['DriverNumber']))
+                    driver_id = get_or_create_driver(conn, row['FullName'], int(row['DriverNumber']), race_id)
                     if driver_id is None:
                         print(f"    WARNING: unresolved driver identity for number {row['DriverNumber']}, skipping this row")
                         continue

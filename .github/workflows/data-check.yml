@@ -1,0 +1,51 @@
+# Read-only check of the hosted database: how close OpenF1's timing comes to the FastF1 data
+# already stored (openf1_check_v1.py), and which teams or drivers merge_renamed_identities_v1
+# would merge. Nothing is written. Runs when the OpenF1 loader or this check changes, or by hand.
+name: data check
+
+on:
+  push:
+    branches: [feature/frontend]
+    paths:
+      - openf1_check_v1.py
+      - openf1_fill_v1.py
+      - merge_renamed_identities_v1.py
+      - .github/workflows/data-check.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+    steps:
+      - name: is a database set?
+        id: secret
+        run: |
+          if [ -n "$DATABASE_URL" ]; then echo "ready=true" >> "$GITHUB_OUTPUT"
+          else echo "::notice::No DATABASE_URL repository secret: nothing to check"; fi
+      - uses: actions/checkout@v4
+        if: steps.secret.outputs.ready == 'true'
+      - uses: actions/setup-python@v5
+        if: steps.secret.outputs.ready == 'true'
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+        if: steps.secret.outputs.ready == 'true'
+      - name: OpenF1 against the stored FastF1 data (read-only)
+        if: steps.secret.outputs.ready == 'true'
+        run: python -u openf1_check_v1.py --season 2025 --season 2026
+      - name: what the merge would do (dry run, read-only)
+        if: steps.secret.outputs.ready == 'true'
+        run: python -u merge_renamed_identities_v1.py
+      - name: what the OpenF1 fill would do (dry run, read-only)
+        if: steps.secret.outputs.ready == 'true'
+        run: python -u openf1_fill_v1.py --season 2026
+      - name: data quality 2026
+        if: always() && steps.secret.outputs.ready == 'true'
+        run: python -u data_quality_v1.py --season 2026 --no-identity || true
