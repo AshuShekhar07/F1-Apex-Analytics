@@ -150,7 +150,6 @@ def pit_visits(pits: Iterable[dict]) -> list[dict]:
     return out
 
 
-RED_FLAG = re.compile(r"\bRED FLAG\b")       # not "CHEQUERED FLAG"
 DELETED = re.compile(r"^CAR (\d+) \(\w+\) (?:TIME [\d:.]+ |LAP )DELETED - (.+?) LAP (\d+)\b")
 REINSTATED = re.compile(r"^CAR (\d+) \(\w+\) (?:TIME [\d:.]+ |LAP )REINSTATED\b.*?\bLAP (\d+)\b")
 
@@ -168,38 +167,74 @@ def deleted_laps(messages: Iterable[dict]) -> dict[tuple[int, int], str]:
     return out
 
 
+def _starts(msg: str, *phrases: str) -> bool:
+    return any(msg.startswith(p) for p in phrases)
+
+
+SC_RESTART = ("RACE WILL START BEHIND THE SAFETY CAR", "RACE WILL RESUME BEHIND THE SAFETY CAR",
+              "RESTART BEHIND THE SAFETY CAR")
+RACING_PACE = 1.10        # a leader lap within 10% of the race's median leader lap is a racing lap
+
+
 def status_samples(messages: Iterable[dict], start: float, leader_lap_starts: dict[int, float]) -> list[tuple[float, str]]:
     """FastF1's track status (1 clear, 2 yellow, 4 SC, 5 red flag, 6 VSC, 7 VSC ending) as
-    (time, code) changes, rebuilt from race control. The Safety Car ends when the leader next
-    starts a lap after 'SAFETY CAR IN THIS LAP'; after a red flag the restart is behind the
-    Safety Car when one is called in before another is deployed."""
+    (time, code) changes, rebuilt from race control. Messages count only when they start with
+    the phrase (a stewards' note such as '... RED FLAG INFRINGEMENT' is not a red flag). A
+    stopped start ('STARTING PROCEDURE SUSPENDED') is a red flag, as FastF1 had it. The Safety
+    Car ends when the leader next starts a lap after 'SAFETY CAR IN THIS LAP' (or 'SAFETY CAR
+    LIGHTS OFF'), else when the leader is back at racing pace. After a red flag the race
+    restarts behind the Safety Car when race control says so, when the Safety Car's lights come
+    on before the restart of a race that was under way, or when the Safety Car is called in
+    before another is deployed (checked against FastF1 on 2025 Spa, 2026 Monaco and Kuala
+    Lumpur)."""
     messages = sorted((m for m in messages if ts(m.get("date")) is not None), key=lambda m: ts(m["date"]))
+    texts = [str(m.get("message") or "").upper() for m in messages]
+    leader = sorted(leader_lap_starts.values())
+
+    def next_lap_start(t: float) -> float | None:
+        return next((s for s in leader if s > t), None)
+
+    def racing_again(t: float) -> float | None:
+        """Start of the first leader lap after t run at racing pace."""
+        laps = [(a, b - a) for a, b in zip(leader, leader[1:], strict=False)]
+        if not laps:
+            return None
+        typical = sorted(d for _, d in laps)[len(laps) // 2]
+        return next((a for a, d in laps if a > t and d <= RACING_PACE * typical), None)
+
     events: list[tuple[float, int, str, Any]] = []      # (time, order, kind, value)
-    for i, m in enumerate(messages):
-        t, msg = ts(m["date"]), str(m.get("message") or "").upper()
+    stopped_start = False                               # the last stoppage came before the race got going
+    stop_index = None
+    for i, (m, msg) in enumerate(zip(messages, texts, strict=True)):
+        t = ts(m["date"])
         flag, scope = str(m.get("flag") or "").upper(), str(m.get("scope") or "").upper()
-        if "VSC DEPLOYED" in msg or "VIRTUAL SAFETY CAR DEPLOYED" in msg:
+        if _starts(msg, "VSC DEPLOYED", "VIRTUAL SAFETY CAR DEPLOYED"):
             events.append((t, i, "neutral", "VSC"))
-        elif "VSC ENDING" in msg or "VIRTUAL SAFETY CAR ENDING" in msg:
+        elif _starts(msg, "VSC ENDING", "VIRTUAL SAFETY CAR ENDING"):
             events.append((t, i, "neutral", "VSC_ENDING"))
             clear = next((ts(n["date"]) for n in messages if ts(n["date"]) > t
                           and str(n.get("scope") or "").upper() == "TRACK"
                           and str(n.get("flag") or "").upper() in ("CLEAR", "GREEN")
                           and ts(n["date"]) - t <= 60), None)
             events.append((clear if clear is not None else t + VSC_CLEAR_FALLBACK, i, "neutral_end", "VSC_ENDING"))
-        elif "SAFETY CAR DEPLOYED" in msg:
+        elif _starts(msg, "SAFETY CAR DEPLOYED"):
             events.append((t, i, "neutral", "SC"))
-        elif "SAFETY CAR IN THIS LAP" in msg:
-            restart = min((s for s in leader_lap_starts.values() if s > t), default=None)
-            if restart is not None:
+        elif _starts(msg, "SAFETY CAR IN THIS LAP", "SAFETY CAR LIGHTS OFF"):
+            if (restart := next_lap_start(t)) is not None:
                 events.append((restart, i, "neutral_end", "SC"))
-        elif RED_FLAG.search(msg) or flag == "RED":
+        elif _starts(msg, "RED FLAG", "STARTING PROCEDURE SUSPENDED") or flag == "RED":
+            if _starts(msg, "STARTING PROCEDURE SUSPENDED"):
+                stopped_start = True
+            elif not (stopped_start and stop_index is not None and t - ts(messages[stop_index]["date"]) < 120):
+                stopped_start = False     # a red flag in a race under way, not the one that stopped the start
+            stop_index = i
             events.append((t, i, "neutral", "RED"))
         elif m.get("category") == "SessionStatus" and "STARTED" in msg:
-            sc_next = next((n for n in messages[i + 1:] if "SAFETY CAR" in str(n.get("message") or "").upper()
-                            and ("DEPLOYED" in str(n.get("message")).upper()
-                                 or "IN THIS LAP" in str(n.get("message")).upper())), None)
-            behind_sc = sc_next is not None and "IN THIS LAP" in str(sc_next.get("message")).upper()
+            since_stop = texts[stop_index + 1:i] if stop_index is not None else []
+            sc_next = next((x for x in texts[i + 1:] if _starts(x, "SAFETY CAR DEPLOYED", "SAFETY CAR IN THIS LAP")), "")
+            behind_sc = (any(_starts(x, *SC_RESTART) for x in since_stop)
+                         or (not stopped_start and any(_starts(x, "SAFETY CAR LIGHTS ON") for x in since_stop))
+                         or sc_next.startswith("SAFETY CAR IN THIS LAP"))
             events.append((t, i, "restart", "SC" if behind_sc else None))
         elif scope == "SECTOR" and flag in ("YELLOW", "DOUBLE YELLOW"):
             events.append((t, i, "yellow", m.get("sector")))
@@ -210,10 +245,23 @@ def status_samples(messages: Iterable[dict], start: float, leader_lap_starts: di
         elif scope == "TRACK" and flag in ("YELLOW", "DOUBLE YELLOW"):
             events.append((t, i, "yellow", "track"))
 
+    # a Safety Car period that race control never ends: over when the leader is at racing pace
+    events.sort(key=lambda e: (e[0], e[1]))
+    for t, i, kind, value in list(events):
+        if value != "SC" or kind not in ("neutral", "restart"):
+            continue
+        later = [e for e in events if e[0] > t or (e[0] == t and e[1] > i)]
+        nxt = next((e for e in later if e[2] in ("neutral", "restart") or (e[2] == "neutral_end" and e[3] == "SC")), None)
+        if nxt is None or nxt[2] != "neutral_end":
+            end = racing_again(t)
+            if end is not None and (nxt is None or end < nxt[0]):
+                events.append((end, i, "neutral_end", "SC"))
+    events.sort(key=lambda e: (e[0], e[1]))
+
     neutral: str | None = None
     yellow: set = set()
     samples = [(start, "1")]
-    for t, _, kind, value in sorted(events, key=lambda e: (e[0], e[1])):
+    for t, _, kind, value in events:
         if kind == "neutral":
             if not (value == "VSC_ENDING" and neutral != "VSC"):
                 neutral = value
@@ -317,8 +365,9 @@ def quali_times(results: Iterable[dict]) -> dict[int, tuple[float | None, float 
         parts = r.get("duration")
         parts = list(parts) if isinstance(parts, list) else [parts]
         parts = [_number(p) for p in parts] + [None, None, None]
-        position = r.get("position")
-        out[int(r["driver_number"])] = (parts[0], parts[1], parts[2], int(position) if position is not None else None)
+        position = r.get("position")                      # can be text, e.g. "RT"
+        out[int(r["driver_number"])] = (parts[0], parts[1], parts[2],
+                                        int(position) if str(position).isdigit() else None)
     return out
 
 

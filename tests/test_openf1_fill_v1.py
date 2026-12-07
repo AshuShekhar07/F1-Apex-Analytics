@@ -99,6 +99,29 @@ def test_status_red_flag_and_restart_behind_the_safety_car():
     assert neutralisation_counts(samples) == (2, 0, 1)      # as FastF1's sample count: SC before and after
 
 
+def test_status_rules_checked_against_fastf1_on_spa_monaco_and_kuala_lumpur():
+    lead = {n: T0 + 100 * n for n in range(1, 30)}            # racing laps of 100 s ...
+    lead.update({n: T0 + 1000 + 150 * (n - 10) for n in range(10, 15)})   # ... laps 10-13 behind the SC (150 s)
+    for n in range(15, 30):
+        lead[n] = T0 + 1750 + 100 * (n - 15)
+    # 2026 Monaco: a stewards' note is not a red flag; the race resumed behind the Safety Car
+    # (its lights came on before the restart) and race control never called it in
+    monaco = [msg(500, "RED FLAG - RACE SUSPENDED"), msg(900, "SAFETY CAR LIGHTS ON"),
+              msg(1000, "SESSION STARTED", category="SessionStatus"),
+              msg(1200, "INCIDENT INVOLVING CAR 6 (HAD) NOTED - RED FLAG INFRINGEMENT")]
+    samples = status_samples(monaco, T0, lead)
+    assert neutralisation_counts(samples) == (1, 0, 1)
+    assert [(t - T0, c) for t, c in samples if c == "1"][-1] == (1750, "1")   # racing again from lap 15
+    # 2026 Kuala Lumpur: a stopped start is a red flag; the start after it is not behind the SC
+    kl = [msg(-60, "FORMATION LAP(S) BEHIND SAFETY CAR"), msg(0, "STARTING PROCEDURE SUSPENDED"),
+          msg(900, "SAFETY CAR LIGHTS ON"), msg(1000, "SESSION STARTED", category="SessionStatus")]
+    assert neutralisation_counts(status_samples(kl, T0, lead)) == (0, 0, 1)
+    # 2025 Spa: stopped start and red flag (one stoppage), then 'RACE WILL START BEHIND THE SAFETY CAR'
+    spa = [msg(0, "STARTING PROCEDURE SUSPENDED"), msg(14, "RED FLAG", category="Flag", flag="RED"),
+           msg(950, "RACE WILL START BEHIND THE SAFETY CAR"), msg(1000, "SESSION STARTED", category="SessionStatus")]
+    assert neutralisation_counts(status_samples(spa, T0, lead)) == (1, 0, 1)
+
+
 def test_status_yellow_while_any_sector_is_yellow():
     messages = [msg(10, "YELLOW IN TRACK SECTOR 3", category="Flag", flag="YELLOW", scope="Sector", sector=3),
                 msg(12, "DOUBLE YELLOW IN TRACK SECTOR 4", category="Flag", flag="DOUBLE YELLOW", scope="Sector", sector=4),
@@ -130,8 +153,10 @@ def test_weather_summary_and_rain_onset_on_race_time():
 def test_qualifying_times_from_session_result():
     times = quali_times([{"driver_number": 1, "position": 1, "duration": [80.1, 79.5, 79.0]},
                          {"driver_number": 2, "position": 20, "duration": [81.0, None, None]},
-                         {"driver_number": 3, "position": 22, "duration": None}])
-    assert times == {1: (80.1, 79.5, 79.0, 1), 2: (81.0, None, None, 20), 3: (None, None, None, 22)}
+                         {"driver_number": 3, "position": 22, "duration": None},
+                         {"driver_number": 4, "position": "RT", "duration": [82.0, None, None]}])   # 2026 Singapore
+    assert times == {1: (80.1, 79.5, 79.0, 1), 2: (81.0, None, None, 20), 3: (None, None, None, 22),
+                     4: (82.0, None, None, None)}
 
 
 def test_same_driver_ignores_accents_case_and_given_names():

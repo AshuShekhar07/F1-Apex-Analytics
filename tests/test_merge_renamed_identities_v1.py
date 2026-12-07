@@ -43,6 +43,21 @@ def test_a_team_known_from_an_earlier_season_is_not_a_copy():
     assert renamed(older, "team_id", "team", single_car=False) == []
 
 
+def test_a_new_team_taking_over_the_cars_is_not_a_copy():
+    # 2018: Racing Point Force India replaced Force India from round 14 and started from zero points
+    season = [entry(2018, rnd, car, 7, "Force India", d, n) for rnd in (12, 13) for car, d, n in ((11, 1, "Sergio Perez"),
+                                                                                               (31, 2, "Esteban Ocon"))]
+    season += [entry(2018, 14, car, 11, "Racing Point", d, n) for car, d, n in ((11, 1, "Sergio Perez"), (31, 2, "Esteban Ocon"))]
+    assert renamed(season, "team_id", "team", single_car=False) == []
+
+
+def test_similar_team_names():
+    from driver_names import similar_team_names
+    assert similar_team_names("Red Bull", "Red Bull Racing") and similar_team_names("RB F1 Team", "Racing Bulls")
+    assert similar_team_names("Alpine F1 Team", "Alpine") and similar_team_names("Cadillac F1 Team", "Cadillac")
+    assert not similar_team_names("Racing Point", "Force India") and not similar_team_names("Racing Point", "Racing Bulls")
+
+
 def test_same_person_compares_surnames():
     assert same_person("Kimi Antonelli", "Andrea Kimi Antonelli")
     assert same_person("Nico Hülkenberg", "Nico Hulkenberg")
@@ -104,7 +119,8 @@ def test_loader_reuses_the_cars_team_and_driver_earlier_in_the_season(fixture_db
             db.execute(text("UPDATE race_entries SET team_id = 9201, driver_id = 9265 WHERE id = 9203"))
             db.execute(text("DELETE FROM drivers WHERE id = 9278"))
             assert known_team_id(db, "Red Bull Racing", 9203, 12) == 9201       # exact name
-            assert known_team_id(db, "RB Something", 9203, 12) == 9201          # the car's team in round 2
+            assert known_team_id(db, "Red Bull Racing Honda", 9203, 12) == 9201  # the car's team in round 2
+            assert known_team_id(db, "Some Other Team", 9203, 12) is None       # a different team: new
             assert known_team_id(db, "Red Bull", 9201, 12) == 9225              # round 1: only the name
             assert known_driver_id(db, "Andrea Kimi Antonelli", 9203, 12) == 9265
             assert known_driver_id(db, "Someone Else", 9203, 12) is None        # other surname: a new driver

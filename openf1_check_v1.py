@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import argparse
 import os
-from statistics import median
 from typing import Any
 
 from dotenv import load_dotenv
@@ -71,6 +70,25 @@ def compare_laps(stored: dict, built: dict) -> dict[str, tuple[int, int]]:
                                   built[k]["status"] == "1" if built[k]["status"] else None) for k in both]),
         "deleted": share([(flag(stored[k]["is_deleted"]), built[k]["deleted"]) for k in both]),
     }
+
+
+EXAMPLE_FIELDS = {"compound": ("tire_compound", "c"), "tyre life": ("tyre_life_laps", "life"),
+                  "position": ("position", "pos"), "track status": ("track_status_code", "status")}
+
+
+def examples(stored: dict, built: dict, stats: dict[str, tuple[int, int]], number: dict[int, int], limit: int = 4) -> str:
+    """A few disagreeing laps for each field that agrees on fewer than 90% of laps."""
+    out = []
+    for name, (s_col, b_col) in EXAMPLE_FIELDS.items():
+        a, n = stats.get(name, (0, 0))
+        if not n or a / n >= 0.9:
+            continue
+        diff = [(number.get(e), lap, stored[(e, lap)][s_col], built[(e, lap)][b_col]) for (e, lap) in sorted(stored)
+                if (e, lap) in built and stored[(e, lap)][s_col] is not None and built[(e, lap)][b_col] is not None
+                and str(stored[(e, lap)][s_col]).rstrip("0").rstrip(".") != str(built[(e, lap)][b_col]).rstrip("0").rstrip(".")]
+        shown = "; ".join(f"#{c} lap {lap}: stored {sv} OpenF1 {bv}" for c, lap, sv, bv in diff[:limit])
+        out.append(f"\n        {name} differs, e.g. {shown}")
+    return "".join(out)
 
 
 def fmt(stats: dict[str, tuple[int, int]]) -> str:
@@ -140,7 +158,7 @@ def check_race(db: Any, race: dict, sessions: list[dict], fetch, totals: dict) -
         ta, tn = totals.get(name, (0, 0))
         totals[name] = (ta + a, tn + n)
     issue = "" if counts == stored_counts else f"  [SC/VSC/red: OpenF1 {counts}, stored {stored_counts}]"
-    return fmt(stats) + issue
+    return fmt(stats) + issue + examples(stored, built, stats, number)
 
 
 def main() -> int:

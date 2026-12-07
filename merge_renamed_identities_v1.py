@@ -10,7 +10,9 @@ A renamed copy is recognised by its car numbers, within one season:
 
   team    every car number it entered (that was entered before in the season) belonged, in
           the latest earlier race, to one other team; that team has no entry from the copy's
-          first race on; the copy has no entry in an earlier season
+          first race on; the copy has no entry in an earlier season; and the names are two
+          spellings of one team (driver_names.similar_team_names: not 2018's Racing Point
+          Force India, a new team that replaced Force India and started from zero points)
   driver  the same, for a single car number, and the surname is the same
 
 The copy is merged into the original (merge_duplicate_drivers_v1.merge_driver for drivers:
@@ -37,7 +39,7 @@ from typing import Any
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
-from driver_names import same_person
+from driver_names import same_person, similar_team_names
 
 ENTITY_TABLES = {   # table -> (kind column, kinds that hold drivers, kinds that hold teams)
     "championship_projections": ("kind", ("drivers",), ("constructors",)),
@@ -95,6 +97,8 @@ def renamed(entries: list[dict], key: str, name: str, single_car: bool) -> list[
                 continue
             if key == "driver_id" and not same_person(names[original], names[copy]):
                 continue
+            if key == "team_id" and not similar_team_names(names[original], names[copy]):
+                continue                                  # another team took over the cars
             found.append({"season": season, "copy": copy, "copy_name": names[copy], "original": original,
                           "original_name": names[original], "from_round": start})
     return sorted(found, key=lambda f: (f["season"], f["from_round"], f["copy"]))
