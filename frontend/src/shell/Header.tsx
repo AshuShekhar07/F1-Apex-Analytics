@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 
+import { useAuth } from '../auth'
 import { musicState, onMusicChange, setMusicEnabled, type MusicState } from '../fx/music'
 import { ago, localDay, sessionStates, type SessionState } from '../format'
 import { useLiveWeekend } from '../live'
@@ -16,6 +17,7 @@ const NAV = [
   { to: '/records', label: 'Records' },
   { to: '/liveries', label: 'Liveries' },
   { to: '/predict', label: 'Predict' },
+  { to: '/play', label: 'Play' },
 ]
 
 export function SiteHeader() {
@@ -33,6 +35,7 @@ export function SiteHeader() {
         <div className="head-tools">
           <SearchButton />
           <MusicButton />
+          <AccountButton />
         </div>
       </div>
       <WeekendStrip />
@@ -52,6 +55,20 @@ function Freshness() {
       <i />
       {failed ? `Update failed ${ago(h.last_pipeline_run_minutes_ago)}` : `Data ${ago(h.last_pipeline_run_minutes_ago)}`}
     </span>
+  )
+}
+
+/** The prediction game's sign-in: "Sign in", or the player's initial once signed in. */
+function AccountButton() {
+  const auth = useAuth()
+  if (!auth.enabled || !auth.ready) return null
+  if (!auth.token) return <Link to="/me" className="icon-btn account-btn">Sign in</Link>
+  const initial = (auth.name ?? auth.email ?? '?').trim().charAt(0).toUpperCase()
+  return (
+    <Link to="/me" className="icon-btn account-btn in" aria-label="Your game page" title={auth.name ?? auth.email ?? 'You'}>
+      <span className="avatar">{initial}</span>
+      Me
+    </Link>
   )
 }
 

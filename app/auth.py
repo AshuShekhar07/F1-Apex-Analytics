@@ -76,6 +76,22 @@ def decode_token(token: str) -> dict:
     return claims
 
 
+def delete_sign_in(user_id: str) -> bool:
+    """Remove the player's Supabase Auth user (email, Google link) with the admin API. False when
+    no SUPABASE_SERVICE_ROLE_KEY is set or Supabase refused (the game data is deleted anyway)."""
+    if not (settings.supabase_url and settings.supabase_service_key):
+        return False
+    import requests
+
+    key = settings.supabase_service_key
+    try:
+        resp = requests.delete(f"{settings.supabase_url}/auth/v1/admin/users/{user_id}",
+                               headers={"apikey": key, "Authorization": f"Bearer {key}"}, timeout=10)
+    except requests.RequestException:
+        return False
+    return resp.status_code in (200, 204, 404)
+
+
 def current_player(authorization: str | None = Header(default=None)) -> Player:
     """FastAPI dependency: the signed-in player, or 401."""
     if not authorization or not authorization.lower().startswith("bearer "):

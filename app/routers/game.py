@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.auth import Player, current_player, optional_player
+from app.auth import Player, current_player, delete_sign_in, optional_player
 from app.database import get_db
 from prediction_game_v1 import (
     JOKERS_PER_SEASON,
@@ -347,7 +347,8 @@ def rename(body: NameIn, player: Player = Depends(signed_in), db: Session = Depe
 @router.delete("/me")
 def delete_me(player: Player = Depends(signed_in), db: Session = Depends(game_db)):
     """Delete the player's picks and memberships; a league they own passes to its longest-standing
-    member (or goes, if they were alone). The sign-in itself is managed by Supabase Auth."""
+    member (or goes, if they were alone). The sign-in itself (email, Google link) is removed from
+    Supabase Auth too when the API holds the project's service key (sign_in_deleted)."""
     for (league_id,) in db.execute(text("SELECT id FROM leagues WHERE owner_id = CAST(:u AS uuid)"),
                                    {"u": player.user_id}).all():
         heir = db.execute(text("""SELECT user_id::text FROM league_members WHERE league_id = :l
@@ -357,7 +358,7 @@ def delete_me(player: Player = Depends(signed_in), db: Session = Depends(game_db
             db.execute(text("UPDATE leagues SET owner_id = CAST(:h AS uuid) WHERE id = :l"), {"h": heir, "l": league_id})
     db.execute(text("DELETE FROM players WHERE user_id = CAST(:u AS uuid)"), {"u": player.user_id})
     db.commit()
-    return {"deleted": True}
+    return {"deleted": True, "sign_in_deleted": delete_sign_in(player.user_id)}
 
 
 @router.get("/me/wrapped")

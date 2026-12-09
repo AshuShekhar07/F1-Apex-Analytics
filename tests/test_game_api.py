@@ -199,7 +199,7 @@ def test_rename_and_delete_account(api_client, game):
     made = api_client.post("/game/leagues", json={"name": "Hal's", "season": 2023}, headers=hal).json()
     api_client.post("/game/leagues/join", json={"code": made["invite_code"]}, headers=ivy)
 
-    assert api_client.delete("/game/me", headers=hal).json() == {"deleted": True}
+    assert api_client.delete("/game/me", headers=hal).json() == {"deleted": True, "sign_in_deleted": False}
     with game.connect() as conn:
         left = conn.execute(text("""SELECT (SELECT COUNT(*) FROM race_picks WHERE user_id = CAST(:u AS uuid)),
                                            (SELECT COUNT(*) FROM players WHERE user_id = CAST(:u AS uuid))"""),
@@ -207,3 +207,26 @@ def test_rename_and_delete_account(api_client, game):
     assert tuple(left) == (0, 0)
     league = api_client.get(f"/game/leagues/{made['id']}", headers=ivy).json()
     assert league["owner"] is True and [t["name"] for t in league["table"]] == ["Ivy"]
+
+
+def test_sign_in_removed_with_the_service_key(monkeypatch):
+    import app.auth
+    from app.settings import settings
+
+    calls = []
+
+    class Answer:
+        status_code = 204
+
+    def fake_delete(url, headers, timeout):
+        calls.append((url, headers["apikey"]))
+        return Answer()
+
+    import requests
+    monkeypatch.setattr(requests, "delete", fake_delete)
+    monkeypatch.setattr(app.auth, "settings", dataclasses.replace(settings, supabase_url="https://x.supabase.co",
+                                                                  supabase_service_key="service"))
+    assert app.auth.delete_sign_in("abc") is True
+    assert calls == [("https://x.supabase.co/auth/v1/admin/users/abc", "service")]
+    monkeypatch.setattr(app.auth, "settings", dataclasses.replace(settings, supabase_service_key=""))
+    assert app.auth.delete_sign_in("abc") is False

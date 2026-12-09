@@ -6,10 +6,14 @@ import { Intro, useIntroOnce } from './fx/Intro'
 import { installMusic } from './fx/music'
 import { installAudioUnlock } from './fx/sound'
 import { LiveWeekendProvider } from './live'
+import { AuthProvider } from './auth'
 import { scrollToTop, SmoothScroll } from './motion/SmoothScroll'
 import { ChampionshipPage } from './pages/ChampionshipPage'
 import { DriversPage } from './pages/DriversPage'
+import { JoinPage, LeaguePage, LeaguesPage } from './pages/LeaguesPage'
 import { LiveriesPage } from './pages/LiveriesPage'
+import { MePage, PrivacyPage, WrappedPage } from './pages/MePage'
+import { PlayPage } from './pages/PlayPage'
 import { PredictPage } from './pages/PredictPage'
 import { RaceHubPage } from './pages/RaceHubPage'
 import { RacePage } from './pages/RacePage'
@@ -69,6 +73,7 @@ export function App() {
   }, [])
   return (
     <AccentProvider>
+      <AuthProvider>
       <LiveWeekendProvider>
         <SmoothScroll>
           <Backdrop />
@@ -101,6 +106,14 @@ export function App() {
               <Route path="/liveries" element={<Page><LiveriesPage /></Page>} />
               <Route path="/play/winner" element={<Navigate to="/predict" replace />} />
               <Route path="/play/constructors" element={<Navigate to="/predict" replace />} />
+              <Route path="/play" element={<Page><PlayPage /></Page>} />
+              <Route path="/play/:raceId" element={<Page><PlayPage /></Page>} />
+              <Route path="/leagues" element={<Page><LeaguesPage /></Page>} />
+              <Route path="/league/:id" element={<Page><LeaguePage /></Page>} />
+              <Route path="/join/:code" element={<Page><JoinPage /></Page>} />
+              <Route path="/me" element={<Page><MePage /></Page>} />
+              <Route path="/wrapped/:season" element={<Page><WrappedPage /></Page>} />
+              <Route path="/privacy" element={<Page><PrivacyPage /></Page>} />
               <Route
                 path="*"
                 element={<Page><div className="page"><h1 className="h1">Off track</h1><p className="muted">This page does not exist.</p><Link to="/" className="btn">Back to the race</Link></div></Page>}
@@ -110,11 +123,12 @@ export function App() {
           <footer className="site-foot">
             <div className="row">
               <span>Apex21 · Formula 1 predictions from public timing data, 2018 onwards. Race predictions are saved before each race and scored after it.</span>
-              <span>Independent fan project, not affiliated with Formula 1, the FIA or any team.</span>
+              <span>Independent fan project, not affiliated with Formula 1, the FIA or any team. <Link to="/privacy">Privacy</Link></span>
             </div>
           </footer>
         </SmoothScroll>
       </LiveWeekendProvider>
+      </AuthProvider>
     </AccentProvider>
   )
 }

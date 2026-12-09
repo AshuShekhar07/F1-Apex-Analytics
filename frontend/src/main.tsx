@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom'
 
 import { App } from './App'
 import './theme/pitwall.css'
+import './theme/game.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

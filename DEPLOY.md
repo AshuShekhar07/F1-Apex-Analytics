@@ -235,7 +235,9 @@ use). Nothing in the game is read by the prediction models.
    `https://apex21.pages.dev` (yours), and redirect URLs `https://apex21.pages.dev/**` and
    `http://localhost:5173/**`.
 4. **API (Render).** Set `SUPABASE_URL` to the Project URL. (A project that still signs tokens with
-   a shared JWT secret also needs `SUPABASE_JWT_SECRET`; new projects use public keys.)
+   a shared JWT secret also needs `SUPABASE_JWT_SECRET`; new projects use public keys.) Also set
+   `SUPABASE_SERVICE_ROLE_KEY` (Project Settings → API, the `service_role` secret: never in the
+   website) so that "Delete my account" removes the sign-in (email) too, not only the game data.
 5. **Website (Cloudflare Pages).** Set `VITE_SUPABASE_URL` (Project URL) and `VITE_SUPABASE_ANON_KEY`
    (the anon key; it is public by design) and build again. Locally, put the same two in
    `frontend/.env.local`. Without them the site works as before and the game pages say sign-in

@@ -42,6 +42,8 @@ class Settings:
     # token; SUPABASE_JWT_SECRET only for projects still signing tokens with a shared secret
     supabase_url: str
     supabase_jwt_secret: str
+    # optional: lets "delete my account" also remove the sign-in itself (Supabase admin API)
+    supabase_service_key: str
 
     @property
     def production(self) -> bool:
@@ -64,6 +66,7 @@ def load_settings() -> Settings:
         response_cache_stale=_bool("RESPONSE_CACHE_STALE", True),
         supabase_url=os.getenv("SUPABASE_URL", "").strip().rstrip("/"),
         supabase_jwt_secret=os.getenv("SUPABASE_JWT_SECRET", "").strip(),
+        supabase_service_key=os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip(),
     )
 
 

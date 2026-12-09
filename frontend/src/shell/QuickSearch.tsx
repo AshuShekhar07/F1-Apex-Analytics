@@ -19,7 +19,10 @@ const PAGES: SearchItem[] = [
   { kind: 'page', title: 'Cars & liveries', sub: 'Every car since 2018', words: 'liveries cars', to: '/liveries' },
   { kind: 'page', title: 'Compare two cars', sub: 'A fair comparison across eras', words: 'liveries cars versus vs', to: '/liveries?view=compare' },
   { kind: 'page', title: 'Best cars ranking', sub: 'Every car against its own season', words: 'liveries cars dominant', to: '/liveries?view=ranking' },
-  { kind: 'page', title: 'Predict', sub: 'Make your picks for the next race', words: 'game picks play', to: '/predict' },
+  { kind: 'page', title: 'Predict', sub: 'Make your picks for the next race (in this browser)', words: 'game picks play', to: '/predict' },
+  { kind: 'page', title: 'Play: pick the podium', sub: 'The prediction game: podium, pole and Safety Car', words: 'game picks play podium sign in', to: '/play' },
+  { kind: 'page', title: 'Leagues', sub: 'Play against up to five friends', words: 'game friends league invite', to: '/leagues' },
+  { kind: 'page', title: 'Your season', sub: 'Points, badges and Season Wrapped', words: 'game me account wrapped badges', to: '/me' },
 ]
 
 const KIND_LABEL: Record<SearchKind, string> = {
