@@ -115,6 +115,15 @@ monitor at it.
 
 ## 5. Day to day
 
+* **Where the timing comes from.** Since mid-October 2026 F1's timing archive
+  (livetiming.formula1.com/static) answers only with an F1 TV login, so FastF1 loads results
+  (from Jolpica) but no laps. `openf1_fill_v1.py` fills those weekends from OpenF1 (free, no
+  account): laps, positions, tyres, pit stops, track status, Safety Car counts, weather and
+  qualifying times, with FastF1's rules, only where data is missing. `openf1_check_v1.py`
+  (the "data check" workflow) measures it against races FastF1 did load. Jolpica also names teams
+  and drivers differently ("Red Bull", "Andrea Kimi Antonelli"); `backfill_history.py` now
+  reuses the car number's team and driver from earlier in the season, and
+  `merge_renamed_identities_v1.py` merges copies made before that (both run in the pipeline).
 * The scheduler checks every 10 minutes. When a session of the race weekend has finished and its
   data should be out (FastF1's calendar: start + about 1.5 h, the race 3 h) but the database
   does not have it complete (laps or results; a race or sprint with every official point; a
@@ -192,13 +201,19 @@ answers take seconds of full CPU to compute (the next race's win chances fit a m
 race since 2018). In production the API keeps every successful answer in the database
 (`api_response_cache`, `app/response_cache.py`), keyed by the data version and the date, and the
 pipeline workflow computes them after each check on GitHub's machine
-(`warm_api_cache_v1.py`). The API then only reads them. After copying the database in, fill them
-once from your computer: `DATABASE_URL="<database string>" python warm_api_cache_v1.py`
-(`--all` also does every older race page; those are otherwise computed on their first visit).
-On Render: `WARM_CACHES=false` and the health check path `/` (both in `render.yaml`).
+(`warm_api_cache_v1.py`, four pages at a time). The API then only reads them. When the data
+version has moved on (new data, a pipeline run, a new day) and a page is not computed again
+yet, the API sends its last answer at once (`x-apex21-cache: stale`, up to 7 days old) and
+computes the new one in the background, one at a time, so no visitor waits for the small CPU
+(`RESPONSE_CACHE_STALE=false` turns that off). After copying the database in, fill them once
+from your computer: `DATABASE_URL="<database string>" python warm_api_cache_v1.py` (`--all`
+also does every older race page; those are otherwise computed on their first visit). On
+Render: `WARM_CACHES=false` and the health check path `/` (both in `render.yaml`).
 
-**6. Optional: no slow first visit.** A free uptime monitor (e.g. UptimeRobot) calling
-`https://<service>.onrender.com/` every 5 minutes keeps the API awake. That address does not
+**6. No slow first visit.** A free uptime monitor (e.g. UptimeRobot or cron-job.org) calling
+`https://<service>.onrender.com/` every 5 minutes keeps the API awake. The keep-awake workflow
+does the same from GitHub, but GitHub starts scheduled runs late at busy times, and a newly
+added schedule can take hours to start, so a monitor is steadier. That address does not
 touch the database, so the database can still sleep. One always-on service fits Render's 750 free hours
 a month.
 
