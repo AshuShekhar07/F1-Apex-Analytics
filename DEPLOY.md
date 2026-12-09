@@ -217,6 +217,38 @@ added schedule can take hours to start, so a monitor is steadier. That address d
 touch the database, so the database can still sleep. One always-on service fits Render's 750 free hours
 a month.
 
+## Prediction game: sign-in
+
+Players sign in on the website with Google or a link sent by email (Supabase Auth, free plan);
+the website sends the sign-in token to the API, which checks it and stores only the account's
+id and the name shown to friends (`players`, `race_picks`, `leagues`, `league_members`,
+`race_schedule`: `migration_prediction_game_v1.sql`, created by the API and the pipeline on first
+use). Nothing in the game is read by the prediction models.
+
+1. **Supabase project.** supabase.com → New project (any free project, also the database's own
+   if it is on Supabase). Project Settings → API: copy the Project URL and the `anon` public key.
+2. **Google.** Authentication → Sign In / Providers → Google → on, with a Google Cloud OAuth client
+   (Web application; its authorised redirect URI is the callback address Supabase shows there).
+   Email stays on for sign-in links. Supabase's own email sender allows only a few emails an hour:
+   for real use, set Authentication → Emails → SMTP to a free sender (e.g. Resend or Brevo).
+3. **Addresses the sign-in may return to.** Authentication → URL Configuration: Site URL
+   `https://apex21.pages.dev` (yours), and redirect URLs `https://apex21.pages.dev/**` and
+   `http://localhost:5173/**`.
+4. **API (Render).** Set `SUPABASE_URL` to the Project URL. (A project that still signs tokens with
+   a shared JWT secret also needs `SUPABASE_JWT_SECRET`; new projects use public keys.)
+5. **Website (Cloudflare Pages).** Set `VITE_SUPABASE_URL` (Project URL) and `VITE_SUPABASE_ANON_KEY`
+   (the anon key; it is public by design) and build again. Locally, put the same two in
+   `frontend/.env.local`. Without them the site works as before and the game pages say sign-in
+   is not set up.
+
+The anon key lets anyone call Supabase's own data API, so if the database itself is on Supabase
+the migration takes all table access away from its `anon` and `authenticated` roles (the API
+connects as the database owner and is unaffected).
+
+Picks lock when Grand Prix qualifying starts (`race_schedule`, from the FastF1 calendar by
+`store_schedule_v1.py` in the pipeline; without a time, at 00:00 UTC the day before the race).
+Results and points appear once the pipeline has loaded the race, 1-3 hours after the flag.
+
 ## Public demo notes
 
 Apex21 is an independent fan project. `/about` carries the disclaimer (not affiliated with

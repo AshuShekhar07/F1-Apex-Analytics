@@ -1,9 +1,11 @@
 import os
+from datetime import date
+
 import fastf1
 from sqlalchemy import create_engine, text
 
 DATABASE_URL = os.environ["DATABASE_URL"]
-SEASONS = range(2018, 2027)
+SEASONS = range(2018, date.today().year + 1)   # through the current season
 
 
 def classify_format(year, event_format):

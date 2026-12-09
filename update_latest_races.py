@@ -46,6 +46,7 @@ def loaders(season: int) -> list[tuple[str, list[str]]]:
         ("teams and drivers created again under Jolpica's names (merged back)", ["merge_renamed_identities_v1.py", "--apply"]),
         ("laps, timing, weather and Safety Car from OpenF1 (F1's archive now needs a login)",
          ["openf1_fill_v1.py", "--season", y, "--apply"]),
+        ("session start times (the prediction game locks picks at qualifying)", ["store_schedule_v1.py", "--season", y]),
         ("results missing for drivers who took part", ["repair_missing_race_results_v1.py", "--season", y, "--apply"]),
         ("laps missing for drivers with results", ["repair_session_laps_v1.py", "--season", y, "--apply"]),
         ("qualifying times missing (loaded before they were published)",

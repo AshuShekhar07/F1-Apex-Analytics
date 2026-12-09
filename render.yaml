@@ -17,6 +17,8 @@ services:
         sync: false
       - key: CORS_ORIGINS          # the website's address, e.g. https://apex21.pages.dev
         sync: false
+      - key: SUPABASE_URL          # prediction game sign-in: the Supabase project's URL (DEPLOY.md)
+        sync: false
       - key: APP_ENV
         value: production
       - key: WEB_CONCURRENCY       # one worker fits the free plan's 512 MB

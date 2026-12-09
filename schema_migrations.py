@@ -26,6 +26,7 @@ SCHEMA_FILES = (
     "migration_winner_prediction_live_v1.sql",
     "migration_winning_strategy_live_v1.sql",
     "migration_race_start_tyres_v1.sql",
+    "migration_prediction_game_v1.sql",
 )
 
 

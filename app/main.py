@@ -10,8 +10,8 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.response_cache import ResponseCache
-from app.routers import (cars, championship, compare, drivers, forecast, ops, practice, predict_and_compete, predictions, race_analysis, races,
-                         records, seasons, strategy, teams, tracks, wet_weather)
+from app.routers import (cars, championship, compare, drivers, forecast, game, ops, practice, predict_and_compete, predictions,
+                         race_analysis, races, records, seasons, strategy, teams, tracks, wet_weather)
 from app.settings import scrub_brand_assets, settings
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -63,7 +63,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=list(settings.cors_origins),
     allow_credentials=False,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],      # the game saves picks and leagues
     allow_headers=["*"],
 )
 
@@ -139,6 +139,7 @@ app.include_router(championship.router)
 app.include_router(seasons.router)
 app.include_router(race_analysis.router)
 app.include_router(ops.router)
+app.include_router(game.router)
 app.include_router(cars.router)
 
 

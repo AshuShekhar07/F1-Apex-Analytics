@@ -38,6 +38,10 @@ class Settings:
     warm_caches: bool                   # load the strategy history at startup instead of on first request
     response_cache: bool                # keep GET answers in the database per data version (app/response_cache.py)
     response_cache_stale: bool          # after new data, send the last saved answer while it is computed again
+    # prediction game sign-in (Supabase Auth): the project URL, whose public keys check a player's
+    # token; SUPABASE_JWT_SECRET only for projects still signing tokens with a shared secret
+    supabase_url: str
+    supabase_jwt_secret: str
 
     @property
     def production(self) -> bool:
@@ -58,6 +62,8 @@ def load_settings() -> Settings:
         warm_caches=_bool("WARM_CACHES", production),
         response_cache=_bool("RESPONSE_CACHE", production),
         response_cache_stale=_bool("RESPONSE_CACHE_STALE", True),
+        supabase_url=os.getenv("SUPABASE_URL", "").strip().rstrip("/"),
+        supabase_jwt_secret=os.getenv("SUPABASE_JWT_SECRET", "").strip(),
     )
 
 

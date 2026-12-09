@@ -11,6 +11,9 @@ SQLAlchemy>=2.0,<2.1  # 2.1 switches postgresql:// to psycopg3
 psycopg2-binary>=2.9
 python-dotenv>=1.0
 
+# Prediction game sign-in: checks Supabase Auth tokens
+PyJWT[crypto]>=2.8
+
 # Data ingestion / analysis
 fastf1>=3.3
 pandas>=2.1

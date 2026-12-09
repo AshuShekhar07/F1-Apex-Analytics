@@ -36,7 +36,7 @@ from sqlalchemy import text
 log = logging.getLogger("apex21.cache")
 
 SKIP_PATHS = frozenset({"/", "/health", "/about", "/version", "/openapi.json", "/docs", "/redoc"})
-SKIP_PREFIXES = ("/static/", "/docs/")
+SKIP_PREFIXES = ("/static/", "/docs/", "/game/")   # the game: picks change without new race data
 VERSION_SECONDS = 30            # how long a process trusts the data version it read
 MEMORY_BYTES = 24 * 1024 * 1024  # answers also kept in memory, up to this much
 MAX_BODY = 4 * 1024 * 1024       # larger answers are not saved
@@ -186,7 +186,8 @@ class ResponseCache:
 
     # --- ASGI ---------------------------------------------------------------------------------
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or not self.enabled() or not cacheable(scope["method"], scope["path"]):
+        if (scope["type"] != "http" or not self.enabled() or not cacheable(scope["method"], scope["path"])
+                or any(name == b"authorization" for name, _ in scope.get("headers", []))):   # never one player's answer
             await self.app(scope, receive, send)
             return
         key = cache_key(scope["path"], scope.get("query_string", b"").decode("latin-1"))

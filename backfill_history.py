@@ -1,5 +1,7 @@
 import os
 import time
+from datetime import date
+
 import fastf1
 import pandas as pd
 from dotenv import load_dotenv
@@ -154,7 +156,7 @@ def year_fully_done(conn, year, num_rounds):
 
 
 with engine.connect() as conn:
-    for year in range(2018, 2027):
+    for year in range(2018, date.today().year + 1):   # through the current season
         print(f"\n=== {year} ===")
         try:
             schedule = api_call(fastf1.get_event_schedule, year)
