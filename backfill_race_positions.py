@@ -1,3 +1,4 @@
+import argparse
 import os
 import time
 
@@ -6,6 +7,13 @@ import pandas as pd
 from sqlalchemy import create_engine, text
 
 engine = create_engine(os.environ["DATABASE_URL"])
+
+# --season: only that season's races (the pipeline passes the season it updates: F1's archive now
+# needs a login, so retrying every older race on each run only costs minutes; OpenF1's fill
+# writes the current season's positions). Without it, every race since 2018.
+_parser = argparse.ArgumentParser()
+_parser.add_argument("--season", type=int, default=None)
+SEASON = _parser.parse_args().season
 
 THROTTLE_SECONDS = 0.5
 
@@ -27,7 +35,7 @@ with engine.connect() as conn:
         JOIN sessions s
           ON s.race_id = r.id
          AND s.session_type = 'R'
-        WHERE r.season_year BETWEEN 2018 AND 2026
+        WHERE r.season_year >= 2018 AND (CAST(:season AS INTEGER) IS NULL OR r.season_year = :season)
           AND r.race_date <= CURRENT_DATE
           AND (
                 EXISTS (
@@ -43,7 +51,7 @@ with engine.connect() as conn:
                 )
           )
         ORDER BY r.season_year, r.round_number
-    """)).mappings().all()
+    """), {"season": SEASON}).mappings().all()
 
 
 total = len(races)

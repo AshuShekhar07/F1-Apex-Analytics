@@ -1,3 +1,4 @@
+import argparse
 import os
 import time
 import fastf1
@@ -6,6 +7,12 @@ from sqlalchemy import create_engine, text
 
 engine = create_engine(os.environ["DATABASE_URL"])
 
+# --season: only that season (the pipeline's; OpenF1's fill writes its rain onset laps), so the
+# older wet races F1's archive no longer serves are not retried on every run.
+_parser = argparse.ArgumentParser()
+_parser.add_argument("--season", type=int, default=None)
+SEASON = _parser.parse_args().season
+
 with engine.connect() as conn:
     wet_sessions = conn.execute(text("""
         SELECT sw.session_id, r.season_year, r.round_number
@@ -13,8 +20,9 @@ with engine.connect() as conn:
         JOIN sessions s ON s.id = sw.session_id
         JOIN races r ON r.id = s.race_id
         WHERE sw.rainfall = true AND sw.rain_onset_lap IS NULL
+          AND (CAST(:season AS INTEGER) IS NULL OR r.season_year = :season)
         ORDER BY r.season_year, r.round_number
-    """)).mappings().all()
+    """), {"season": SEASON}).mappings().all()
 
 print(f"{len(wet_sessions)} wet sessions need rain-onset-lap backfill")
 
