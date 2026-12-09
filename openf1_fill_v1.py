@@ -117,21 +117,47 @@ def race_positions(laps: Iterable[dict]) -> dict[tuple[int, int], int]:
     return {(car, lap): i for lap, done in by_lap.items() for i, (_, car) in enumerate(sorted(done), start=1)}
 
 
-def tyres(stints: Iterable[dict], last_lap: dict[int, int]) -> dict[tuple[int, int], tuple[str | None, float | None, bool | None]]:
+DRIVE_THROUGH = 1.0      # seconds stationary: below this a pit visit changed no tyres
+
+
+def tyres(stints: Iterable[dict], last_lap: dict[int, int],
+          visits: Iterable[dict] = ()) -> dict[tuple[int, int], tuple[str | None, float | None, bool | None]]:
     """(car, lap) -> (compound, tyre life, new tyre). Tyre life as FastF1: age when fitted plus
-    one for each lap of the stint, the first included; an open stint runs to the car's last lap."""
-    out = {}
+    one for each lap of the stint, the first included; an open stint runs to the car's last lap.
+
+    The stints are lined up with the pit visits (pit_visits), which agree with FastF1 on every
+    stop while OpenF1's stints do not always (2025-2026 check: tyre life 84-88% the same): a
+    stint OpenF1 starts on the lap the car came in starts on the next lap, as FastF1 has it; and
+    after a stop with a tyre change (anything but a drive-through) that OpenF1 has no new stint
+    for, tyre life and new tyre are unknown until its next stint, not counted on from the old set."""
+    in_laps: dict[int, set[int]] = defaultdict(set)
+    changes: dict[int, set[int]] = defaultdict(set)
+    for v in visits:
+        in_laps[v["car"]].add(v["lap"])
+        if v.get("stop") is None or v["stop"] >= DRIVE_THROUGH:
+            changes[v["car"]].add(v["lap"])
+    by_car: dict[int, list[list]] = defaultdict(list)
     for s in stints:
-        car = int(s["driver_number"])
-        first = s.get("lap_start")
-        if first is None:
+        if s.get("lap_start") is None:
             continue
-        last = s.get("lap_end") if s.get("lap_end") is not None else last_lap.get(car, first)
-        age = _number(s.get("tyre_age_at_start"))
-        compound = s.get("compound") or None
-        for lap in range(int(first), int(last) + 1):
-            out[(car, lap)] = (compound, None if age is None else age + lap - int(first) + 1,
-                               None if age is None else age == 0)
+        car, first = int(s["driver_number"]), int(s["lap_start"])
+        last = int(s["lap_end"]) if s.get("lap_end") is not None else last_lap.get(car, first)
+        by_car[car].append([first, last, _number(s.get("tyre_age_at_start")), s.get("compound") or None])
+    out = {}
+    for car, rows in by_car.items():
+        rows.sort(key=lambda r: r[0])
+        for k in range(1, len(rows)):
+            first = rows[k][0]
+            if first in in_laps[car] and first - 1 not in in_laps[car] and first < rows[k][1]:
+                rows[k][0] = first + 1                  # starts on the out-lap, not the in-lap
+                rows[k - 1][1] = max(rows[k - 1][1], first)
+        starts = {r[0] for r in rows}
+        for first, last, age, compound in rows:
+            unknown_from = min((lap + 1 for lap in changes[car] if first <= lap < last and lap + 1 not in starts),
+                               default=None)
+            for lap in range(first, last + 1):
+                known = age is not None and (unknown_from is None or lap < unknown_from)
+                out[(car, lap)] = (compound, age + lap - first + 1 if known else None, age == 0 if known else None)
     return out
 
 
@@ -146,7 +172,8 @@ def pit_visits(pits: Iterable[dict]) -> list[dict]:
         if exit_time is None or lane is None or lane <= 0 or p.get("lap_number") is None:
             continue
         out.append({"car": int(p["driver_number"]), "lap": int(p["lap_number"]),
-                    "pit_in": exit_time - lane, "pit_out": exit_time, "lane": lane})
+                    "pit_in": exit_time - lane, "pit_out": exit_time, "lane": lane,
+                    "stop": _number(p.get("stop_duration"))})
     return out
 
 
@@ -183,10 +210,11 @@ def status_samples(messages: Iterable[dict], start: float, leader_lap_starts: di
     stopped start ('STARTING PROCEDURE SUSPENDED') is a red flag, as FastF1 had it. The Safety
     Car ends when the leader next starts a lap after 'SAFETY CAR IN THIS LAP' (or 'SAFETY CAR
     LIGHTS OFF'), else when the leader is back at racing pace. After a red flag the race
-    restarts behind the Safety Car when race control says so, when the Safety Car's lights come
-    on before the restart of a race that was under way, or when the Safety Car is called in
-    before another is deployed (checked against FastF1 on 2025 Spa, 2026 Monaco and Kuala
-    Lumpur)."""
+    restarts behind the Safety Car when race control says so ('RACE WILL START BEHIND THE SAFETY
+    CAR') or when the Safety Car is called in before another is deployed. The Safety Car's
+    lights coming on before a restart do not tell: 2026 Monaco, Zandvoort and Monza all had them
+    and a standing start, and FastF1 counted a Safety Car only at Monaco (checked against FastF1
+    on every 2025-2026 race it loaded)."""
     messages = sorted((m for m in messages if ts(m.get("date")) is not None), key=lambda m: ts(m["date"]))
     texts = [str(m.get("message") or "").upper() for m in messages]
     leader = sorted(leader_lap_starts.values())
@@ -203,7 +231,6 @@ def status_samples(messages: Iterable[dict], start: float, leader_lap_starts: di
         return next((a for a, d in laps if a > t and d <= RACING_PACE * typical), None)
 
     events: list[tuple[float, int, str, Any]] = []      # (time, order, kind, value)
-    stopped_start = False                               # the last stoppage came before the race got going
     stop_index = None
     for i, (m, msg) in enumerate(zip(messages, texts, strict=True)):
         t = ts(m["date"])
@@ -223,18 +250,12 @@ def status_samples(messages: Iterable[dict], start: float, leader_lap_starts: di
             if (restart := next_lap_start(t)) is not None:
                 events.append((restart, i, "neutral_end", "SC"))
         elif _starts(msg, "RED FLAG", "STARTING PROCEDURE SUSPENDED") or flag == "RED":
-            if _starts(msg, "STARTING PROCEDURE SUSPENDED"):
-                stopped_start = True
-            elif not (stopped_start and stop_index is not None and t - ts(messages[stop_index]["date"]) < 120):
-                stopped_start = False     # a red flag in a race under way, not the one that stopped the start
             stop_index = i
             events.append((t, i, "neutral", "RED"))
         elif m.get("category") == "SessionStatus" and "STARTED" in msg:
             since_stop = texts[stop_index + 1:i] if stop_index is not None else []
             sc_next = next((x for x in texts[i + 1:] if _starts(x, "SAFETY CAR DEPLOYED", "SAFETY CAR IN THIS LAP")), "")
-            behind_sc = (any(_starts(x, *SC_RESTART) for x in since_stop)
-                         or (not stopped_start and any(_starts(x, "SAFETY CAR LIGHTS ON") for x in since_stop))
-                         or sc_next.startswith("SAFETY CAR IN THIS LAP"))
+            behind_sc = any(_starts(x, *SC_RESTART) for x in since_stop) or sc_next.startswith("SAFETY CAR IN THIS LAP")
             events.append((t, i, "restart", "SC" if behind_sc else None))
         elif scope == "SECTOR" and flag in ("YELLOW", "DOUBLE YELLOW"):
             events.append((t, i, "yellow", m.get("sector")))
@@ -378,7 +399,8 @@ def lap_rows(code: str, laps: list[dict], stints: list[dict], pits: list[dict], 
     for l in laps:
         car = int(l["driver_number"])
         last_lap[car] = max(last_lap.get(car, 0), int(l["lap_number"]))
-    tyre = tyres(stints, last_lap)
+    visits = pit_visits(pits)
+    tyre = tyres(stints, last_lap, visits)
     ends = lap_ends(laps)
     positions = race_positions(laps) if code in RACE_LIKE else {}
     leader_starts: dict[int, float] = {}
@@ -388,7 +410,7 @@ def lap_rows(code: str, laps: list[dict], stints: list[dict], pits: list[dict], 
     samples = status_samples(messages, start, leader_starts)
     deleted = deleted_laps(messages)
     pit_in, pit_out = {}, {}
-    for v in pit_visits(pits):
+    for v in visits:
         pit_in[(v["car"], v["lap"])] = v["pit_in"]
         pit_out[(v["car"], v["lap"] + 1)] = v["pit_out"]
 

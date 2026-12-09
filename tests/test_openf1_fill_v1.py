@@ -63,10 +63,23 @@ def test_tyre_life_is_age_when_fitted_plus_laps_on_it():
     assert t[(1, 3)] == ("SOFT", 4, False) and t[(1, 4)] == ("SOFT", 5, False)   # open stint runs to the last lap
 
 
+def test_stints_are_lined_up_with_the_pit_stops():
+    visits = [{"car": 1, "lap": 3, "stop": 2.4}, {"car": 1, "lap": 6, "stop": 2.2}, {"car": 1, "lap": 8, "stop": 0.0}]
+    stints = [{"driver_number": 1, "lap_start": 1, "lap_end": 3, "compound": "MEDIUM", "tyre_age_at_start": 0},
+              {"driver_number": 1, "lap_start": 3, "lap_end": 10, "compound": "HARD", "tyre_age_at_start": 0}]
+    t = tyres(stints, {1: 10}, visits)
+    # OpenF1 started the HARD stint on the in-lap (3): it starts on the out-lap, as in FastF1
+    assert t[(1, 3)] == ("MEDIUM", 3, True) and t[(1, 4)] == ("HARD", 1, True) and t[(1, 6)] == ("HARD", 3, True)
+    # a stop on lap 6 OpenF1 has no new stint for: tyre life unknown from lap 7, not 4, 5, 6...
+    assert t[(1, 7)] == ("HARD", None, None) and t[(1, 10)] == ("HARD", None, None)
+    # a drive-through (lap 8, no stop) changes no tyres: on its own it would not make them unknown
+    assert tyres(stints, {1: 10}, visits[:1] + visits[2:])[(1, 10)] == ("HARD", 7, True)
+
+
 def test_pit_visits_end_at_the_given_date_and_skip_cars_leaving_for_the_grid():
     visits = pit_visits([{"driver_number": 3, "lap_number": 27, "date": iso(1000), "lane_duration": 22.5},
                          {"driver_number": 10, "lap_number": 1, "date": iso(-3000), "lane_duration": None}])
-    assert visits == [{"car": 3, "lap": 27, "pit_in": T0 + 977.5, "pit_out": T0 + 1000, "lane": 22.5}]
+    assert visits == [{"car": 3, "lap": 27, "pit_in": T0 + 977.5, "pit_out": T0 + 1000, "lane": 22.5, "stop": None}]
 
 
 def test_deleted_laps_from_race_control_and_reinstated_ones_undone():
@@ -99,19 +112,17 @@ def test_status_red_flag_and_restart_behind_the_safety_car():
     assert neutralisation_counts(samples) == (2, 0, 1)      # as FastF1's sample count: SC before and after
 
 
-def test_status_rules_checked_against_fastf1_on_spa_monaco_and_kuala_lumpur():
+def test_status_rules_checked_against_fastf1_on_spa_monaco_zandvoort_and_kuala_lumpur():
     lead = {n: T0 + 100 * n for n in range(1, 30)}            # racing laps of 100 s ...
     lead.update({n: T0 + 1000 + 150 * (n - 10) for n in range(10, 15)})   # ... laps 10-13 behind the SC (150 s)
     for n in range(15, 30):
         lead[n] = T0 + 1750 + 100 * (n - 15)
-    # 2026 Monaco: a stewards' note is not a red flag; the race resumed behind the Safety Car
-    # (its lights came on before the restart) and race control never called it in
+    # 2026 Monaco / Zandvoort / Monza: a stewards' note is not a red flag, and the Safety Car's
+    # lights before a standing restart do not make it a Safety Car restart
     monaco = [msg(500, "RED FLAG - RACE SUSPENDED"), msg(900, "SAFETY CAR LIGHTS ON"),
-              msg(1000, "SESSION STARTED", category="SessionStatus"),
+              msg(1000, "SESSION STARTED", category="SessionStatus"), msg(1047, "STANDING START"),
               msg(1200, "INCIDENT INVOLVING CAR 6 (HAD) NOTED - RED FLAG INFRINGEMENT")]
-    samples = status_samples(monaco, T0, lead)
-    assert neutralisation_counts(samples) == (1, 0, 1)
-    assert [(t - T0, c) for t, c in samples if c == "1"][-1] == (1750, "1")   # racing again from lap 15
+    assert neutralisation_counts(status_samples(monaco, T0, lead)) == (0, 0, 1)
     # 2026 Kuala Lumpur: a stopped start is a red flag; the start after it is not behind the SC
     kl = [msg(-60, "FORMATION LAP(S) BEHIND SAFETY CAR"), msg(0, "STARTING PROCEDURE SUSPENDED"),
           msg(900, "SAFETY CAR LIGHTS ON"), msg(1000, "SESSION STARTED", category="SessionStatus")]
@@ -119,7 +130,10 @@ def test_status_rules_checked_against_fastf1_on_spa_monaco_and_kuala_lumpur():
     # 2025 Spa: stopped start and red flag (one stoppage), then 'RACE WILL START BEHIND THE SAFETY CAR'
     spa = [msg(0, "STARTING PROCEDURE SUSPENDED"), msg(14, "RED FLAG", category="Flag", flag="RED"),
            msg(950, "RACE WILL START BEHIND THE SAFETY CAR"), msg(1000, "SESSION STARTED", category="SessionStatus")]
-    assert neutralisation_counts(status_samples(spa, T0, lead)) == (1, 0, 1)
+    samples = status_samples(spa, T0, lead)
+    assert neutralisation_counts(samples) == (1, 0, 1)
+    # race control never called the Safety Car in: it ends when the leader is at racing pace (lap 15)
+    assert [(t - T0, c) for t, c in samples if c == "1"][-1] == (1750, "1")
 
 
 def test_status_yellow_while_any_sector_is_yellow():
